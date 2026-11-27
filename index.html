@@ -31,7 +31,6 @@
   <div id="notice" class="notice" hidden></div>
 
   <section id="make">
-    <label>Баннер <select id="banner"></select></label>
     <label>Ссылка (TikTok, YouTube…)
       <input id="url" type="url" placeholder="https://www.tiktok.com/@…" autocapitalize="off">
     </label>
@@ -55,13 +54,11 @@
   </section>
 
   <section id="banners" hidden>
-    <p class="hint">Баннеры хранятся на ПК. Видео уходит в тему «Телефон» с подписью «баннер имя» и попадает в библиотеку. При монтаже выбираете из списка; «Авто» берёт по теме ролика.</p>
-    <label>Имя баннера <input id="bannerName" type="text" placeholder="например: кс"></label>
-    <label>Видео баннера (до 50 МБ) <input id="bannerFile" type="file" accept="video/*"></label>
-    <button id="bannerSend" class="primary" disabled>Отправить на ПК</button>
-    <h2>В библиотеке</h2>
-    <button id="bannerReload">Обновить список</button>
-    <pre id="bannerText" class="plain">Нажмите «Обновить список».</pre>
+    <p class="hint">Баннер один — все ролики идут с ним. Он хранится на ПК. Новый, отправленный отсюда, заменяет текущий.</p>
+    <button id="bannerReload">Какой баннер сейчас</button>
+    <pre id="bannerText" class="plain"></pre>
+    <label>Новый баннер (видео до 50 МБ) <input id="bannerFile" type="file" accept="video/*"></label>
+    <button id="bannerSend" class="primary" disabled>Заменить баннер</button>
   </section>
 
   <section id="channels" hidden>

@@ -50,7 +50,6 @@ async function connect(token, code) {
   $('conn').textContent = `@${me.username} · ${data.title || 'группа'}`;
   $('conn').className = 'ok';
   $('connectState').textContent = `Подключено: бот @${me.username}, группа «${data.title || data.chat}».`;
-  loadBanners().catch(() => {});
   return me;
 }
 $('connectBtn').onclick = guard(async () => {
@@ -72,15 +71,13 @@ $('disconnectBtn').onclick = () => {
 
 // --- отправка ---
 const topic = (name) => link.topics[name];
-// Выбор страницы — окончательный: «Авто» тоже словом, иначе бот в группе переспросит кнопками.
-const bannerWord = () => `баннер:${$('banner').value && $('banner').value !== 'auto' ? $('banner').value : 'авто'}`;
-const orderText = (url) => `${url} ${bannerWord()}`;
+
 
 const orderUrl = (slice) => guard(async () => {
   need();
   const url = $('url').value.trim();
   if (!/^https?:\/\//i.test(url)) throw new Error('Вставьте ссылку на ролик');
-  await tg.send(link.chat, topic(slice ? 'cut' : 'orders'), orderText(url));
+  await tg.send(link.chat, topic(slice ? 'cut' : 'orders'), url);
   $('url').value = '';
   say(slice ? 'Нарезка отправлена на ПК' : 'Заказ отправлен на ПК — ролик придёт в группу');
   show('feed');
@@ -93,7 +90,7 @@ const orderFile = (slice) => guard(async () => {
   need();
   const file = $('file').files[0];
   if (!file) return;
-  const caption = bannerWord();
+  const caption = '';
   say('Отправляю в группу…');
   await tg.sendFile(link.chat, topic(slice ? 'cut' : 'orders'), file, caption);
   $('file').value = '';
@@ -111,34 +108,23 @@ const command = (text, {wait = false, target = 'control'} = {}) => async () => {
   await tg.send(link.chat, topic(target), text);
 };
 
-// --- баннеры ---
+// --- баннер: он один, присланный новый заменяет текущий ---
 async function loadBanners() {
   need();
   const text = (await tg.ask(link.chat, topic('control'), 'баннеры')).replace(/^ℹ️\s*/gm, '');
   $('bannerText').textContent = text;
-  const names = [...text.matchAll(/^• (.+?)(?: — [^(]*)? \(/gm)].map((m) => m[1]);
-  const keep = $('banner').value || store.get('banner');
-  $('banner').innerHTML = ['auto', ...names].map((n) => `<option value="${esc(n)}">${n === 'auto' ? 'Авто — по теме ролика' : esc(n)}</option>`).join('');
-  if ([...$('banner').options].some((o) => o.value === keep)) $('banner').value = keep;
 }
-$('banner').onchange = () => store.set('banner', $('banner').value);
 $('bannerReload').onclick = guard(loadBanners);
-const bannerReady = () => ($('bannerSend').disabled = !($('bannerFile').files[0]));
-$('bannerFile').onchange = () => {
-  bannerReady();
-  if (!$('bannerName').value) $('bannerName').value = $('bannerFile').files[0]?.name.replace(/\.[^.]+$/, '') || '';
-};
+$('bannerFile').onchange = () => { $('bannerSend').disabled = !$('bannerFile').files[0]; };
 $('bannerSend').onclick = guard(async () => {
   need();
   const file = $('bannerFile').files[0];
-  const name = $('bannerName').value.trim();
-  if (!file || !name) throw new Error('Нужны имя и видео');
+  if (!file) throw new Error('Выберите видео баннера');
   say('Отправляю баннер на ПК…');
-  await tg.sendFile(link.chat, topic('phone'), file, `баннер ${name}`, 'document');
+  await tg.sendFile(link.chat, topic('phone'), file, 'баннер', 'document');
   $('bannerFile').value = '';
-  $('bannerName').value = '';
-  bannerReady();
-  say('Баннер отправлен — ПК сохранит его в библиотеку');
+  $('bannerSend').disabled = true;
+  say('Баннер отправлен — ПК заменит им текущий');
   setTimeout(() => loadBanners().catch(() => {}), 6000);
 });
 
