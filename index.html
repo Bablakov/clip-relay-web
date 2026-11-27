@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Clip Relay">
+<meta name="theme-color" content="#0f1115">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="style.css">
+<title>Clip Relay</title>
+</head>
+<body>
+<header><h1>Clip Relay</h1><span id="engine">ffmpeg: не загружен</span></header>
+<nav>
+  <button data-tab="make" class="on">Монтаж</button>
+  <button data-tab="banners">Баннеры</button>
+  <button data-tab="settings">Настройки</button>
+</nav>
+
+<main>
+<section id="make">
+  <label>Ролик
+    <input id="file" type="file" accept="video/*">
+  </label>
+  <label>…или ссылка (TikTok, YouTube)
+    <div class="row"><input id="url" type="url" placeholder="https://www.tiktok.com/@…"><button id="fetch">Скачать</button></div>
+  </label>
+  <div id="info" class="hint"></div>
+
+  <label>Баннер
+    <select id="banner"></select>
+  </label>
+  <label>Как отдать
+    <select id="mode">
+      <option value="whole">Целиком — баннер на каждой минуте</option>
+      <option value="parts">Частями по минуте</option>
+    </select>
+  </label>
+  <button id="go" class="primary" disabled>Смонтировать</button>
+  <progress id="bar" value="0" max="1" hidden></progress>
+  <div id="status" class="hint"></div>
+  <div id="results"></div>
+</section>
+
+<section id="banners" hidden>
+  <p class="hint">Загрузите баннеры один раз — они останутся на телефоне. При монтаже выбираете нужный.
+RubUP: «со скинами кс» — для всего, «с подарками» — только для роликов о подарках.</p>
+  <label>Добавить баннер <input id="bannerFile" type="file" accept="video/*"></label>
+  <ul id="bannerList"></ul>
+</section>
+
+<section id="settings" hidden>
+  <label>Адрес приложения на ПК (для скачивания по ссылке)
+    <input id="server" type="url" placeholder="http://192.168.0.10:8765">
+  </label>
+  <label>Ключ доступа
+    <input id="token" type="password" autocomplete="off">
+  </label>
+  <p class="hint">Без этого работает монтаж файлов, сохранённых на телефон. Ссылки скачивает ПК: браузер сам
+скачать TikTok и YouTube не может.</p>
+  <p class="hint">Правила RubUP: баннер на 30-й секунде каждой минуты (в коротком ролике — в середине),
+скорость 1.0, звук баннера, видео на паузе, баннер на месте видео.</p>
+</section>
+</main>
+
+<script src="vendor/ffmpeg.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
