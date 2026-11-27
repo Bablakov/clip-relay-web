@@ -72,16 +72,15 @@ $('disconnectBtn').onclick = () => {
 
 // --- отправка ---
 const topic = (name) => link.topics[name];
-const orderText = (url) => {
-  const banner = $('banner').value;
-  return banner && banner !== 'auto' ? `${url} баннер:${banner}` : url;
-};
+// Выбор страницы — окончательный: «Авто» тоже словом, иначе бот в группе переспросит кнопками.
+const bannerWord = () => `баннер:${$('banner').value && $('banner').value !== 'auto' ? $('banner').value : 'авто'}`;
+const orderText = (url) => `${url} ${bannerWord()}`;
 
 const orderUrl = (slice) => guard(async () => {
   need();
   const url = $('url').value.trim();
   if (!/^https?:\/\//i.test(url)) throw new Error('Вставьте ссылку на ролик');
-  await tg.send(link.chat, topic(slice ? 'cut' : 'orders'), slice ? url : orderText(url));
+  await tg.send(link.chat, topic(slice ? 'cut' : 'orders'), orderText(url));
   $('url').value = '';
   say(slice ? 'Нарезка отправлена на ПК' : 'Заказ отправлен на ПК — ролик придёт в группу');
   show('feed');
@@ -94,8 +93,7 @@ const orderFile = (slice) => guard(async () => {
   need();
   const file = $('file').files[0];
   if (!file) return;
-  const banner = $('banner').value;
-  const caption = !slice && banner && banner !== 'auto' ? `баннер:${banner}` : '';
+  const caption = bannerWord();
   say('Отправляю в группу…');
   await tg.sendFile(link.chat, topic(slice ? 'cut' : 'orders'), file, caption);
   $('file').value = '';
