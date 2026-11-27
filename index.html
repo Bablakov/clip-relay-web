@@ -65,6 +65,7 @@
     <label>Канал (@ник или ссылка)
       <input id="channel" type="text" placeholder="@ник" autocapitalize="off">
     </label>
+    <label class="check"><input id="channelSlice" type="checkbox"> Большой канал: резать его новые длинные ролики («Нарезка»)</label>
     <div class="row">
       <button id="channelAdd" class="primary">Следить</button>
       <button id="channelRemove">Убрать</button>
@@ -74,6 +75,7 @@
       <button id="findBtn">Найди ролики</button>
       <input id="findCount" type="number" min="1" placeholder="сколько" inputmode="numeric">
     </div>
+    <button id="channelLatest">Последние ролики канала в «Нарезку» (нужна ссылка)</button>
     <button id="channelsReload">Показать каналы</button>
     <pre id="channelsText" class="plain"></pre>
   </section>

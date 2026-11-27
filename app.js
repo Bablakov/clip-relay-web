@@ -130,14 +130,24 @@ $('bannerSend').onclick = guard(async () => {
 
 // --- каналы ---
 const handle = () => $('channel').value.trim();
+// «добавь» в теме «Нарезка» берёт канал на нарезку (новые длинные ролики), в «Управлении» — в поиск.
 const withChannel = (word, done) => guard(async () => {
   if (!handle()) throw new Error('Впишите канал');
-  await command(`${word} ${handle()}`)();
+  const slicing = word === 'добавь' && $('channelSlice').checked;
+  await command(`${word} ${handle()}`, { target: slicing ? 'cut' : 'control' })();
   $('channel').value = '';
   say(done);
   show('feed');
 });
 $('channelAdd').onclick = withChannel('добавь', 'Отправлено: ПК начнёт следить');
+$('channelLatest').onclick = guard(async () => {
+  need();
+  const url = handle();
+  if (!/^https?:\/\//i.test(url)) throw new Error('Для этого нужна ссылка на канал, не ник');
+  await tg.send(link.chat, topic('cut'), url);
+  say('Последние ролики канала придут в «Нарезку» с кнопкой «Нарезать»');
+  show('feed');
+});
 $('channelRemove').onclick = withChannel('убери', 'Отправлено: ПК уберёт канал');
 $('channelCheck').onclick = withChannel('проверь', 'Проверка началась — итог придёт в ленту');
 $('findBtn').onclick = guard(async () => {
