@@ -13,60 +13,115 @@
 <title>Clip Relay</title>
 </head>
 <body>
-<header><h1>Clip Relay</h1><span id="engine">ffmpeg: не загружен</span></header>
-<nav>
+<header>
+  <h1>Clip Relay</h1>
+  <span id="conn">не подключено</span>
+</header>
+<nav id="tabs">
   <button data-tab="make" class="on">Монтаж</button>
+  <button data-tab="feed">Лента</button>
   <button data-tab="banners">Баннеры</button>
+  <button data-tab="channels">Каналы</button>
+  <button data-tab="control">Пульт</button>
   <button data-tab="settings">Настройки</button>
+  <button data-tab="connect">Подключение</button>
 </nav>
 
 <main>
-<section id="make">
-  <label>Ролик
-    <input id="file" type="file" accept="video/*">
-  </label>
-  <label>…или ссылка (TikTok, YouTube)
-    <div class="row"><input id="url" type="url" placeholder="https://www.tiktok.com/@…"><button id="fetch">Скачать</button></div>
-  </label>
-  <div id="info" class="hint"></div>
+  <div id="notice" class="notice" hidden></div>
 
-  <label>Баннер
-    <select id="banner"></select>
-  </label>
-  <label>Как отдать
-    <select id="mode">
-      <option value="whole">Целиком — баннер на каждой минуте</option>
-      <option value="parts">Частями по минуте</option>
-    </select>
-  </label>
-  <button id="go" class="primary" disabled>Смонтировать</button>
-  <progress id="bar" value="0" max="1" hidden></progress>
-  <div id="status" class="hint"></div>
-  <div id="results"></div>
-</section>
+  <section id="make">
+    <label>Баннер <select id="banner"></select></label>
+    <label>Ссылка (TikTok, YouTube…)
+      <input id="url" type="url" placeholder="https://www.tiktok.com/@…" autocapitalize="off">
+    </label>
+    <div class="row">
+      <button id="orderUrl" class="primary">Смонтировать</button>
+      <button id="sliceUrl">Нарезать на части</button>
+    </div>
+    <label>…или видео с телефона (до 50 МБ)
+      <input id="file" type="file" accept="video/*">
+    </label>
+    <div class="row">
+      <button id="orderFile" class="primary" disabled>Смонтировать файл</button>
+      <button id="sliceFile" disabled>Нарезать файл</button>
+    </div>
+    <p class="hint">Готовые ролики приходят в телеграм-группу, в «Монтаж» — как обычно. Видео больше 50 МБ отправьте в группу самим: бот больше не примет.</p>
+  </section>
 
-<section id="banners" hidden>
-  <p class="hint">Загрузите баннеры один раз — они останутся на телефоне. При монтаже выбираете нужный.
-RubUP: «со скинами кс» — для всего, «с подарками» — только для роликов о подарках.</p>
-  <label>Добавить баннер <input id="bannerFile" type="file" accept="video/*"></label>
-  <ul id="bannerList"></ul>
-</section>
+  <section id="feed" hidden>
+    <p class="hint">Что приложение пишет в группе — ход работы и готовые ролики. Видно с момента подключения.</p>
+    <div id="feedList"></div>
+  </section>
 
-<section id="settings" hidden>
-  <label>Адрес приложения на ПК (для скачивания по ссылке)
-    <input id="server" type="url" placeholder="http://192.168.0.10:8765">
-  </label>
-  <label>Ключ доступа
-    <input id="token" type="password" autocomplete="off">
-  </label>
-  <p class="hint">Без этого работает монтаж файлов, сохранённых на телефон. Ссылки скачивает ПК: браузер сам
-скачать TikTok и YouTube не может.</p>
-  <p class="hint">Правила RubUP: баннер на 30-й секунде каждой минуты (в коротком ролике — в середине),
-скорость 1.0, звук баннера, видео на паузе, баннер на месте видео.</p>
-</section>
+  <section id="banners" hidden>
+    <p class="hint">Баннеры хранятся на ПК. Видео уходит в тему «Телефон» с подписью «баннер имя» и попадает в библиотеку. При монтаже выбираете из списка; «Авто» берёт по теме ролика.</p>
+    <label>Имя баннера <input id="bannerName" type="text" placeholder="например: кс"></label>
+    <label>Видео баннера (до 50 МБ) <input id="bannerFile" type="file" accept="video/*"></label>
+    <button id="bannerSend" class="primary" disabled>Отправить на ПК</button>
+    <h2>В библиотеке</h2>
+    <button id="bannerReload">Обновить список</button>
+    <pre id="bannerText" class="plain">Нажмите «Обновить список».</pre>
+  </section>
+
+  <section id="channels" hidden>
+    <label>Канал (@ник или ссылка)
+      <input id="channel" type="text" placeholder="@ник" autocapitalize="off">
+    </label>
+    <div class="row">
+      <button id="channelAdd" class="primary">Следить</button>
+      <button id="channelRemove">Убрать</button>
+      <button id="channelCheck">Проверить</button>
+    </div>
+    <div class="row">
+      <button id="findBtn">Найди ролики</button>
+      <input id="findCount" type="number" min="1" placeholder="сколько" inputmode="numeric">
+    </div>
+    <button id="channelsReload">Показать каналы</button>
+    <pre id="channelsText" class="plain"></pre>
+  </section>
+
+  <section id="control" hidden>
+    <button id="statusBtn" class="primary">Статус</button>
+    <pre id="statusText" class="plain"></pre>
+    <h2>Само</h2>
+    <div class="switch"><span>Автопоиск коротких</span><button data-cmd="авто вкл">вкл</button><button data-cmd="авто выкл">выкл</button></div>
+    <div class="switch"><span>Большие каналы</span><button data-cmd="большие вкл">вкл</button><button data-cmd="большие выкл">выкл</button></div>
+    <div class="switch"><span>Итоги за сутки</span><button data-cmd="итоги вкл">вкл</button><button data-cmd="итоги выкл">выкл</button></div>
+    <label>Норма в сутки
+      <div class="row"><input id="norm" type="number" min="1" inputmode="numeric"><button id="normSave">Задать</button></div>
+    </label>
+    <button id="summaryBtn">Сводка за сутки</button>
+    <button id="stopAll" class="danger">Остановить всё</button>
+  </section>
+
+  <section id="settings" hidden>
+    <button id="settingsLoad" class="primary">Загрузить настройки с ПК</button>
+    <div id="settingsForm"></div>
+    <button id="settingsSave" hidden>Сохранить изменённое</button>
+  </section>
+
+  <section id="connect" hidden>
+    <p class="hint">Страница пишет в группу от второго бота, поэтому работает из любой сети. Токен остаётся только на этом телефоне.</p>
+    <label>Токен второго бота (из @BotFather)
+      <input id="token" type="password" autocomplete="off" autocapitalize="off">
+    </label>
+    <label>Код подключения (из темы «Телефон»)
+      <input id="code" type="text" autocomplete="off" autocapitalize="off">
+    </label>
+    <button id="connectBtn" class="primary">Подключить</button>
+    <button id="disconnectBtn">Отключить</button>
+    <div id="connectState" class="hint"></div>
+    <h2>Как подключить</h2>
+    <ol class="hint">
+      <li>В @BotFather создайте второго бота и добавьте его в группу администратором.</li>
+      <li>В окне приложения на ПК: «Настройки» → бот для телефона, вставьте токен.</li>
+      <li>Код подключения придёт в тему «Телефон» группы.</li>
+      <li>Вставьте токен и код сюда.</li>
+    </ol>
+  </section>
 </main>
 
-<script src="vendor/ffmpeg.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

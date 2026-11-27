@@ -1,172 +1,258 @@
-import { montage } from './montage.js';
-import { saveBanner, listBanners, deleteBanner, getBanner } from './banners.js';
+// Пульт Clip Relay на телефоне. Всё идёт через телеграм: страница шлёт в группу то же, что человек,
+// а ПК отвечает в группе. Ни адреса, ни ключа, ни общей сети с ПК не нужно.
+import { Tg, decodeCode, messageLink } from './tg.js';
 
 const $ = (id) => document.getElementById(id);
-const state = { file: null, info: null };
-const store = { get: (k) => localStorage.getItem('cr.' + k) || '', set: (k, v) => localStorage.setItem('cr.' + k, v) };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const store = {
+  get: (k) => localStorage.getItem('cr.' + k) || '',
+  set: (k, v) => localStorage.setItem('cr.' + k, v),
+  del: (k) => localStorage.removeItem('cr.' + k),
+};
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+let tg = null;
+let link = null; // {chat, title, topics:{control, orders, cut, phone}}
+
+function say(text, bad = false) {
+  const n = $('notice');
+  n.textContent = text;
+  n.hidden = !text;
+  n.classList.toggle('bad', bad);
+  clearTimeout(say.timer);
+  if (text) say.timer = setTimeout(() => (n.hidden = true), 7000);
+}
+const guard = (fn) => async (...a) => {
+  try { await fn(...a); } catch (e) { say(e.message, true); }
+};
+const need = () => { if (!tg) { show('connect'); throw new Error('Сначала подключите телефон к группе'); } };
 
 // --- вкладки ---
-for (const b of document.querySelectorAll('nav button')) {
-  b.onclick = () => {
-    document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x === b));
-    document.querySelectorAll('main section').forEach((s) => (s.hidden = s.id !== b.dataset.tab));
-  };
+let tab = 'make';
+function show(name) {
+  tab = name;
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+  document.querySelectorAll('main section').forEach((s) => (s.hidden = s.id !== name));
 }
+document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => show(b.dataset.tab)));
 
-// --- настройки ---
-$('server').value = store.get('server');
-$('token').value = store.get('token');
-$('server').onchange = () => store.set('server', $('server').value.trim().replace(/\/$/, ''));
-$('token').onchange = () => store.set('token', $('token').value.trim());
-// Ссылка вида http://ПК:8765/?t=КЛЮЧ — открыть один раз, адрес и ключ запомнятся.
-const query = new URLSearchParams(location.search);
-if (query.get('t')) {
-  store.set('token', query.get('t'));
-  store.set('server', location.origin);
-  history.replaceState(null, '', location.pathname);
-  $('server').value = store.get('server');
-  $('token').value = store.get('token');
+// --- подключение ---
+async function connect(token, code) {
+  const data = decodeCode(code);
+  const next = new Tg(token.trim());
+  const me = await next.me();
+  tg?.stop();
+  tg = next;
+  link = data;
+  store.set('token', token.trim());
+  store.set('code', code.trim());
+  tg.onMessage(onFeed);
+  tg.start();
+  $('conn').textContent = `@${me.username} · ${data.title || 'группа'}`;
+  $('conn').className = 'ok';
+  $('connectState').textContent = `Подключено: бот @${me.username}, группа «${data.title || data.chat}».`;
+  loadBanners().catch(() => {});
+  return me;
 }
+$('connectBtn').onclick = guard(async () => {
+  await connect($('token').value, $('code').value);
+  $('token').value = '';
+  $('code').value = '';
+  say('Подключено');
+  show('make');
+});
+$('disconnectBtn').onclick = () => {
+  tg?.stop();
+  tg = link = null;
+  store.del('token');
+  store.del('code');
+  $('conn').textContent = 'не подключено';
+  $('conn').className = 'bad';
+  $('connectState').textContent = 'Отключено, токен стёрт с телефона.';
+};
+
+// --- отправка ---
+const topic = (name) => link.topics[name];
+const orderText = (url) => {
+  const banner = $('banner').value;
+  return banner && banner !== 'auto' ? `${url} баннер:${banner}` : url;
+};
+
+const orderUrl = (slice) => guard(async () => {
+  need();
+  const url = $('url').value.trim();
+  if (!/^https?:\/\//i.test(url)) throw new Error('Вставьте ссылку на ролик');
+  await tg.send(link.chat, topic(slice ? 'cut' : 'orders'), slice ? url : orderText(url));
+  $('url').value = '';
+  say(slice ? 'Нарезка отправлена на ПК' : 'Заказ отправлен на ПК — ролик придёт в группу');
+  show('feed');
+});
+$('orderUrl').onclick = orderUrl(false);
+$('sliceUrl').onclick = orderUrl(true);
+
+$('file').onchange = () => { $('orderFile').disabled = $('sliceFile').disabled = !$('file').files[0]; };
+const orderFile = (slice) => guard(async () => {
+  need();
+  const file = $('file').files[0];
+  if (!file) return;
+  const banner = $('banner').value;
+  const caption = !slice && banner && banner !== 'auto' ? `баннер:${banner}` : '';
+  say('Отправляю в группу…');
+  await tg.sendFile(link.chat, topic(slice ? 'cut' : 'orders'), file, caption);
+  $('file').value = '';
+  $('orderFile').disabled = $('sliceFile').disabled = true;
+  say('Видео ушло в группу, ПК монтирует');
+  show('feed');
+});
+$('orderFile').onclick = orderFile(false);
+$('sliceFile').onclick = orderFile(true);
+
+// Короткая команда в «Управление» без ожидания ответа — ответ придёт в ленту.
+const command = (text, {wait = false, target = 'control'} = {}) => async () => {
+  need();
+  if (wait) return tg.ask(link.chat, topic(target), text);
+  await tg.send(link.chat, topic(target), text);
+};
 
 // --- баннеры ---
-async function refreshBanners() {
-  const items = await listBanners();
-  $('banner').innerHTML = items.length
-    ? items.map((b) => `<option>${b.name}</option>`).join('')
-    : '<option value="">— загрузите баннер во вкладке «Баннеры» —</option>';
-  const last = store.get('banner');
-  if (items.some((b) => b.name === last)) $('banner').value = last;
-  $('bannerList').innerHTML = '';
-  for (const b of items) {
-    const li = document.createElement('li');
-    li.innerHTML = `<span>${b.name}<br><small class="hint">${(b.size / 1048576).toFixed(1)} МБ</small></span>`;
-    const del = document.createElement('button');
-    del.textContent = 'Удалить';
-    del.onclick = async () => {
-      await deleteBanner(b.name);
-      refreshBanners();
-    };
-    li.append(del);
-    $('bannerList').append(li);
-  }
-  updateGo();
+async function loadBanners() {
+  need();
+  const text = (await tg.ask(link.chat, topic('control'), 'баннеры')).replace(/^ℹ️\s*/gm, '');
+  $('bannerText').textContent = text;
+  const names = [...text.matchAll(/^• (.+?)(?: — [^(]*)? \(/gm)].map((m) => m[1]);
+  const keep = $('banner').value || store.get('banner');
+  $('banner').innerHTML = ['auto', ...names].map((n) => `<option value="${esc(n)}">${n === 'auto' ? 'Авто — по теме ролика' : esc(n)}</option>`).join('');
+  if ([...$('banner').options].some((o) => o.value === keep)) $('banner').value = keep;
 }
-$('bannerFile').onchange = async (e) => {
-  for (const f of e.target.files) await saveBanner(f);
-  e.target.value = '';
-  refreshBanners();
-};
 $('banner').onchange = () => store.set('banner', $('banner').value);
+$('bannerReload').onclick = guard(loadBanners);
+const bannerReady = () => ($('bannerSend').disabled = !($('bannerFile').files[0]));
+$('bannerFile').onchange = () => {
+  bannerReady();
+  if (!$('bannerName').value) $('bannerName').value = $('bannerFile').files[0]?.name.replace(/\.[^.]+$/, '') || '';
+};
+$('bannerSend').onclick = guard(async () => {
+  need();
+  const file = $('bannerFile').files[0];
+  const name = $('bannerName').value.trim();
+  if (!file || !name) throw new Error('Нужны имя и видео');
+  say('Отправляю баннер на ПК…');
+  await tg.sendFile(link.chat, topic('phone'), file, `баннер ${name}`, 'document');
+  $('bannerFile').value = '';
+  $('bannerName').value = '';
+  bannerReady();
+  say('Баннер отправлен — ПК сохранит его в библиотеку');
+  setTimeout(() => loadBanners().catch(() => {}), 6000);
+});
 
-// --- исходник ---
-function probe(file) {
-  return new Promise((resolve, reject) => {
-    const v = document.createElement('video');
-    v.preload = 'metadata';
-    v.muted = true;
-    v.onloadedmetadata = () => {
-      resolve({ duration: v.duration, width: v.videoWidth, height: v.videoHeight });
-      URL.revokeObjectURL(v.src);
-    };
-    v.onerror = () => reject(new Error('Не удалось прочитать видео'));
-    v.src = URL.createObjectURL(file);
+// --- каналы ---
+const handle = () => $('channel').value.trim();
+const withChannel = (word, done) => guard(async () => {
+  if (!handle()) throw new Error('Впишите канал');
+  await command(`${word} ${handle()}`)();
+  $('channel').value = '';
+  say(done);
+  show('feed');
+});
+$('channelAdd').onclick = withChannel('добавь', 'Отправлено: ПК начнёт следить');
+$('channelRemove').onclick = withChannel('убери', 'Отправлено: ПК уберёт канал');
+$('channelCheck').onclick = withChannel('проверь', 'Проверка началась — итог придёт в ленту');
+$('findBtn').onclick = guard(async () => {
+  await command(`найди ${Number($('findCount').value) || ''}`.trim())();
+  say('Ищу — ролики придут в группу');
+  show('feed');
+});
+$('channelsReload').onclick = guard(async () => { $('channelsText').textContent = await command('каналы', { wait: true })(); });
+
+// --- пульт ---
+$('statusBtn').onclick = guard(async () => { $('statusText').textContent = await command('статус', { wait: true })(); });
+document.querySelectorAll('[data-cmd]').forEach((b) => (b.onclick = guard(async () => {
+  const answer = await command(b.dataset.cmd, { wait: true })();
+  say(answer.replace(/^ℹ️\s*/, ''));
+})));
+$('normSave').onclick = guard(async () => {
+  const n = Number($('norm').value);
+  if (!n) throw new Error('Впишите число');
+  say((await command(`норма ${n}`, { wait: true })()).replace(/^ℹ️\s*/, ''));
+});
+$('summaryBtn').onclick = guard(async () => { await command('сводка')(); say('Сводка придёт в ленту'); show('feed'); });
+$('stopAll').onclick = guard(async () => { say((await command('стоп', { wait: true })()).replace(/^🛑\s*/, '')); });
+
+// --- настройки: загружаются с ПК, поэтому совпадают с окном ---
+let settings = [];
+$('settingsLoad').onclick = guard(async () => {
+  const text = await command('настройки', { wait: true })();
+  settings = text.split('\n').map((line) => {
+    const m = line.replace(/^ℹ️\s*/, '').match(/^(\w+) — (.+?): (.*?)(?: \[(.+)\])?$/);
+    if (!m) return null;
+    const [, key, label, value, options] = m;
+    const type = value === 'вкл' || value === 'выкл' ? 'bool' : options ? 'options' : /^-?\d+([.,]\d+)?$/.test(value) ? 'number' : 'text';
+    return { key, label, value, type, options: options?.split('/') };
+  }).filter(Boolean);
+  const box = $('settingsForm');
+  box.innerHTML = '';
+  for (const s of settings) {
+    const l = document.createElement('label');
+    l.className = s.type === 'bool' ? 'check' : '';
+    if (s.type === 'bool') l.innerHTML = `<input type="checkbox" data-key="${s.key}" ${s.value === 'вкл' ? 'checked' : ''}> ${esc(s.label)}`;
+    else if (s.type === 'options') l.innerHTML = `${esc(s.label)}<select data-key="${s.key}">${s.options.map((o) => `<option ${o === s.value ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    else l.innerHTML = `${esc(s.label)}<input data-key="${s.key}" type="${s.type === 'number' ? 'text' : 'text'}" inputmode="${s.type === 'number' ? 'decimal' : 'text'}" value="${esc(s.value)}">`;
+    box.append(l);
+  }
+  $('settingsSave').hidden = !settings.length;
+});
+$('settingsSave').onclick = guard(async () => {
+  let changed = 0;
+  for (const s of settings) {
+    const el = document.querySelector(`#settingsForm [data-key="${s.key}"]`);
+    const value = s.type === 'bool' ? (el.checked ? 'вкл' : 'выкл') : el.value.trim();
+    if (value === s.value) continue;
+    const answer = await command(`настройка ${s.key} ${value}`, { wait: true })();
+    changed += 1;
+    if (/нужно|допустимо|нет/i.test(answer)) say(answer.replace(/^ℹ️\s*/, ''), true);
+  }
+  say(changed ? `Отправлено изменений: ${changed}` : 'Менять нечего');
+  if (changed) $('settingsLoad').click();
+});
+
+// --- лента: то, что приложение пишет в группе ---
+const feed = new Map();
+function onFeed(message, edited, error) {
+  if (error) { $('conn').textContent = 'нет связи с телеграмом'; $('conn').className = 'bad'; return; }
+  if (!link || message.chat?.id !== link.chat) return;
+  const thread = message.message_thread_id;
+  const names = Object.entries(link.topics).find(([, id]) => id === thread)?.[0];
+  if (!names) return;
+  const media = message.video || message.document || message.animation;
+  feed.set(message.message_id, {
+    id: message.message_id,
+    topic: names,
+    from: message.from?.is_bot ? 'я' : message.from?.first_name || '',
+    text: message.text || message.caption || '',
+    media: media ? { size: media.file_size, name: media.file_name || '' } : null,
+    thread,
   });
+  while (feed.size > 80) feed.delete(feed.keys().next().value);
+  renderFeed();
+}
+const TOPIC_NAME = { control: 'Управление', orders: 'Монтаж', cut: 'Нарезка', phone: 'Телефон' };
+function renderFeed() {
+  const box = $('feedList');
+  box.innerHTML = '';
+  for (const item of [...feed.values()].reverse()) {
+    const el = document.createElement('div');
+    el.className = 'card feed';
+    const media = item.media
+      ? `<div><a href="${messageLink(link.chat, item.thread, item.id)}">🎬 Открыть в телеграме${item.media.size ? ` · ${(item.media.size / 1048576).toFixed(0)} МБ` : ''}</a></div>`
+      : '';
+    el.innerHTML = `<small class="hint">${TOPIC_NAME[item.topic] || item.topic} · ${esc(item.from)}</small><div>${esc(item.text).replace(/\n/g, '<br>')}</div>${media}`;
+    box.append(el);
+  }
 }
 
-async function setSource(file) {
-  state.file = file;
-  state.info = null;
-  updateGo();
-  try {
-    state.info = await probe(file);
-    const i = state.info;
-    const clock = `${Math.floor(i.duration / 60)}:${String(Math.floor(i.duration % 60)).padStart(2, '0')}`;
-    $('info').textContent =
-      `${file.name} · ${clock} · ${i.width}×${i.height}` +
-      (i.width > i.height ? ' · горизонтальное — будет размытый фон' : '') +
-      (i.duration < 10 ? '\nКороче 10 секунд — площадка не примет.' : '') +
-      (i.duration > 600 ? '\nДольше 10 минут: на телефоне монтаж будет очень долгим.' : '');
-  } catch (e) {
-    $('info').textContent = e.message;
-  }
-  updateGo();
-}
-$('file').onchange = (e) => e.target.files[0] && setSource(e.target.files[0]);
-
-$('fetch').onclick = async () => {
-  const server = store.get('server');
-  const url = $('url').value.trim();
-  if (!server) return ($('status').textContent = 'Укажите адрес приложения на ПК во вкладке «Настройки».');
-  if (!url) return;
-  $('status').textContent = 'ПК скачивает ролик…';
-  try {
-    const res = await fetch(`${server}/api/fetch?url=${encodeURIComponent(url)}`, {
-      headers: { 'X-Token': store.get('token') },
-    });
-    if (!res.ok) throw new Error((await res.text()) || res.status);
-    const blob = await res.blob();
-    await setSource(new File([blob], 'скачано.mp4', { type: 'video/mp4' }));
-    $('status').textContent = 'Скачано.';
-  } catch (e) {
-    $('status').textContent = `Не вышло: ${e.message}`;
-  }
-};
-
-function updateGo() {
-  $('go').disabled = !(state.file && state.info && state.info.duration >= 10 && $('banner').value);
-}
-
-// --- монтаж ---
-$('go').onclick = async () => {
-  $('go').disabled = true;
-  $('results').innerHTML = '';
-  $('bar').hidden = false;
-  try {
-    const banner = await getBanner($('banner').value);
-    const bannerInfo = await probe(banner);
-    $('engine').textContent = 'ffmpeg: работает';
-    const results = await montage(
-      state.file,
-      banner,
-      state.info,
-      { mode: $('mode').value, bannerDuration: bannerInfo.duration },
-      ({ text, done, total }) => {
-        $('status').textContent = text;
-        $('bar').max = total;
-        $('bar').value = done;
-      },
-    );
-    for (const r of results) show(r);
-  } catch (e) {
-    console.error(e);
-    $('status').textContent = `Ошибка: ${e.message}`;
-  }
-  $('bar').hidden = true;
-  updateGo();
-};
-
-function show({ name, blob }) {
-  const url = URL.createObjectURL(blob);
-  const box = document.createElement('div');
-  box.className = 'result';
-  box.innerHTML = `<b>${name}</b> · ${(blob.size / 1048576).toFixed(1)} МБ<video src="${url}" controls playsinline></video><div class="row"></div>`;
-  const row = box.querySelector('.row');
-  const file = new File([blob], name, { type: 'video/mp4' });
-  if (navigator.canShare?.({ files: [file] })) {
-    const share = document.createElement('button');
-    share.textContent = 'Поделиться / в Фото';
-    share.onclick = () => navigator.share({ files: [file] }).catch(() => {});
-    row.append(share);
-  }
-  const save = document.createElement('a');
-  save.href = url;
-  save.download = name;
-  save.style.flex = 1;
-  save.innerHTML = '<button>Скачать</button>';
-  row.append(save);
-  $('results').append(box);
-}
-
-refreshBanners();
+// --- запуск: вернуться в группу, если подключали раньше ---
+(async () => {
+  const token = store.get('token');
+  const code = store.get('code');
+  if (!token || !code) { show('connect'); return; }
+  try { await connect(token, code); } catch (e) { say(e.message, true); show('connect'); }
+})();
